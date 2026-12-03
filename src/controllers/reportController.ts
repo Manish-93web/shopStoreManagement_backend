@@ -142,6 +142,8 @@ export const getInventoryReport = asyncHandler(async (req: TenantRequest, res: R
                 byCategory[categoryName].totalValue += value;
                 byCategory[categoryName].totalQuantity += item.quantity;
 
+                // The base row of a product with sizes only holds its unassigned stock, so it is not "low" or "out".
+                if (item.product?.hasVariants && !item.variant) return acc;
                 if (item.quantity === 0) outOfStockCount++;
                 else if (item.quantity <= (item.lowStockThreshold || 10)) lowStockCount++;
 
@@ -276,10 +278,21 @@ export const getTopSellingProducts = asyncHandler(async (req: TenantRequest, res
 export const getLowStockReport = asyncHandler(async (req: TenantRequest, res: Response) => {
     const threshold = parseInt(req.query.threshold as string) || 10;
 
-    const lowStock = await Inventory.find({
-        store: req.tenantId,
-        quantity: { $lte: threshold },
-    }).populate('product', 'name sku price');
+    // A product with sizes / colours is judged by its sizes: its own base row only holds stock that is not
+    // assigned to a size (normally 0), so it is not counted. Combos and archived products are left out too.
+    const lowStock = (
+        await Inventory.find({
+            store: req.tenantId,
+            quantity: { $lte: threshold },
+        })
+            .populate('product', 'name sku price hasVariants isCombo isActive')
+            .populate('variant', 'name sku isActive')
+    ).filter((r: any) => {
+        const p = r.product;
+        if (!p || p.isCombo || p.isActive === false) return false;
+        if (p.hasVariants && !r.variant) return false;
+        return !(r.variant && r.variant.isActive === false);
+    });
 
     res.status(200).json(new ApiResponse(200, lowStock));
 });
