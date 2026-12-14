@@ -87,10 +87,10 @@ export const getProducts = asyncHandler(async (req: TenantRequest, res: Response
     const limit = parseInt(req.query.limit as string) || 50;
     const skip = (page - 1) * limit;
 
-    const { search, category, brand, stockStatus, isActive } = req.query;
+    const { search, category, subCategory, brand, stockStatus, isActive } = req.query;
 
     const cacheVersion = await getCacheVersion(req.tenantId!.toString());
-    const cacheKey = `products:${req.tenantId}:v${cacheVersion}:${JSON.stringify({ search, category, brand, stockStatus, isActive, page, limit })}`;
+    const cacheKey = `products:${req.tenantId}:v${cacheVersion}:${JSON.stringify({ search, category, subCategory, brand, stockStatus, isActive, page, limit })}`;
     if (process.env.SKIP_REDIS !== 'true') {
         const cached = await redisClient.get(cacheKey);
         if (cached) return res.status(200).json(new ApiResponse(200, JSON.parse(cached), 'Products from cache'));
@@ -112,6 +112,8 @@ export const getProducts = asyncHandler(async (req: TenantRequest, res: Response
         query.category = { $in: allCategoryIds };
     }
 
+    // A product keeps its top category in `category` and its sub-category in `subCategory`.
+    if (subCategory && subCategory !== 'All') query.subCategory = subCategory;
     if (brand && brand !== 'All') query.brand = brand;
     // Billing asks for isActive=true; the inventory screen asks for everything or only the archived ones.
     if (isActive === 'true') query.isActive = { $ne: false };
