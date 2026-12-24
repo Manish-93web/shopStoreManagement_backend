@@ -192,6 +192,21 @@ export const updateCustomer = asyncHandler(async (req: TenantRequest, res: Respo
 // @desc    Delete a customer
 // @route   DELETE /api/customers/:id
 export const deleteCustomer = asyncHandler(async (req: TenantRequest, res: Response) => {
+    const existing = await Customer.findOne({ _id: req.params.id, storeId: req.tenantId });
+    if (!existing) {
+        return res.status(404).json(new ApiResponse(404, null, 'Customer not found'));
+    }
+    // Don't wipe out money that is owed to, or by, the store.
+    if ((existing.dueBalance || 0) > 0.01) {
+        return res
+            .status(400)
+            .json(new ApiResponse(400, null, 'This customer has an outstanding due. Clear it before deleting.'));
+    }
+    if ((existing.walletBalance || 0) > 0.01) {
+        return res
+            .status(400)
+            .json(new ApiResponse(400, null, 'This customer has wallet balance left. Use it up before deleting.'));
+    }
     const customer = await Customer.findOneAndDelete({ _id: req.params.id, storeId: req.tenantId });
     if (!customer) {
         return res.status(404).json(new ApiResponse(404, null, 'Customer not found'));

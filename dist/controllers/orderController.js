@@ -1,3 +1,4 @@
+import { logAudit } from '../utils/auditLogger.js';
 import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import Inventory from '../models/Inventory.js';
@@ -640,4 +641,29 @@ export const logWhatsAppSent = asyncHandler(async (req, res) => {
         });
     }
     res.status(200).json(new ApiResponse(200, null, 'Logged'));
+});
+// Permanently removes an order. Only cancelled orders can be deleted: cancelling
+// is what restocks items and reverses wallet / due balances, so by the time an
+// order is deleted nothing else depends on it.
+export const deleteOrder = asyncHandler(async (req, res) => {
+    const order = await Order.findOne({ _id: req.params.id, storeId: req.tenantId });
+    if (!order) {
+        return res.status(404).json(new ApiResponse(404, null, 'Order not found'));
+    }
+    if (order.status !== 'Cancelled') {
+        return res
+            .status(400)
+            .json(new ApiResponse(400, null, 'Cancel the order first - only cancelled orders can be deleted'));
+    }
+    await Order.deleteOne({ _id: order._id, storeId: req.tenantId });
+    await logAudit({
+        req,
+        storeId: req.tenantId,
+        userId: req.user?._id,
+        action: 'DELETE',
+        entity: 'Order',
+        entityId: order._id,
+        details: `Deleted cancelled order ${order.orderNumber}`,
+    });
+    res.json(new ApiResponse(200, { _id: order._id }, 'Order deleted'));
 });
